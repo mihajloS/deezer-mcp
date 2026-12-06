@@ -1,0 +1,25 @@
+# Secrets – DEEZER_TOKEN lives only here, never in git
+.env
+.env.*
+!.env.example
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.egg-info/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Personal notes and data – kept local, not published
+/HANDOFF.md
+/data/
+/CLAUDE.md
