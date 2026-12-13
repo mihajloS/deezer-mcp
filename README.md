@@ -19,7 +19,7 @@ An [MCP](https://modelcontextprotocol.io) server for [Deezer](https://www.deezer
 Typical flow: `search_track` → pick track IDs → `create_playlist` → `add_tracks`.
 
 ```
-Claude ──MCP (stdio)──► deezer-mcp (FastMCP) ──HTTPS──► api.deezer.com
+Claude ──MCP (stdio | HTTP)──► deezer-mcp (FastMCP) ──HTTPS──► api.deezer.com
 ```
 
 ## Requirements
@@ -67,6 +67,39 @@ claude mcp add deezer -- uv run --directory "$PWD" --env-file .env deezer-mcp
 Check it with `/mcp` inside Claude Code. The same command and arguments work in any MCP client
 that runs stdio servers (e.g. Claude Desktop's `claude_desktop_config.json`).
 
+## Run it over HTTP (Docker)
+
+The image serves streamable HTTP on port 8000: MCP at `/mcp`, a health check at `/health`.
+
+```bash
+docker build -t deezer-mcp .
+```
+
+```bash
+docker run --rm -p 8000:8000 deezer-mcp
+```
+
+Then point an MCP client at `http://localhost:8000/mcp`.
+
+**Write tools are off in the image** (`DEEZER_MCP_READ_ONLY=1`), so only `search_track` is offered.
+There is no per-user login yet: anyone who can reach the URL would act with the server's
+`DEEZER_TOKEN`. Set `DEEZER_MCP_READ_ONLY=0` only on a server that is yours alone.
+
+Without Docker, the same switch is FastMCP's own settings:
+
+```bash
+FASTMCP_TRANSPORT=http FASTMCP_PORT=8000 uv run deezer-mcp
+```
+
+### Deploy behind nginx-proxy
+
+[`deploy/`](deploy/) runs the image as its own compose project behind
+[nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) and acme-companion, which route the
+domain and get its certificate from three variables in the container's environment. On the
+server you keep only `deploy.sh` and a git-ignored `.env` (see the comments in
+[`deploy/docker-compose.yml`](deploy/docker-compose.yml)); `./deploy.sh <commit sha>`
+downloads the compose file for that commit, pins the image to it and restarts only this project.
+
 ## Development
 
 ```bash
@@ -79,6 +112,8 @@ uv run pytest
 
 - `src/deezer_mcp/server.py` – the FastMCP app and the three tools. Each tool's signature,
   docstring and return type are its MCP contract; the body is where the Deezer call goes.
+- `deploy/`, `Dockerfile` – HTTP image and server deploy; the `docker` workflow builds the image
+  and checks it over MCP on every PR.
 - `tests/` – the contract, tested through a real in-memory MCP client. Deezer is faked with
   [respx](https://lundberg.github.io/respx/), so tests never touch the network; use
   [httpx](https://www.python-httpx.org) for HTTP calls so respx can intercept them.

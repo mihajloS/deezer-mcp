@@ -1,0 +1,44 @@
+# Runs the published image behind nginx-proxy (github.com/nginx-proxy/nginx-proxy)
+# as its own compose project: deploying it touches no other container.
+#
+# Next to this file on the server: deploy.sh and an .env file that never goes
+# into git (chmod 600). Everything host-specific lives in .env:
+#   VIRTUAL_HOST=<your domain>       nginx-proxy routes this domain here
+#   VIRTUAL_PORT=8000
+#   LETSENCRYPT_HOST=<your domain>   acme-companion gets the certificate
+#   EDGE_NETWORK=deezer-edge         network shared with nginx-proxy (default)
+# Leave the first three out to run internal-only, with no public URL.
+#
+# deploy.sh downloads this file for the exact commit it deploys and pins
+# ${TAG:-latest} to that commit's image.
+
+name: deezer-mcp
+
+services:
+  deezer-mcp:
+    image: ghcr.io/mihajlos/deezer-mcp:${TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    expose:
+      - "8000"
+    mem_limit: 128m
+    cpus: 0.5
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - edge
+
+networks:
+  edge:
+    name: ${EDGE_NETWORK:-deezer-edge}
+    external: true

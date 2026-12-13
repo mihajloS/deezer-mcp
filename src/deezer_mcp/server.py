@@ -2,13 +2,17 @@
 
 Data flow:
 
-    Claude ──MCP (stdio)──► tool function below ──httpx──► https://api.deezer.com
-                                    ▲                              │
-                                    └──── JSON (errors too!) ◄─────┘
+    Claude ──MCP (stdio | HTTP)──► tool function below ──httpx──► https://api.deezer.com
+                                          ▲                              │
+                                          └──── JSON (errors too!) ◄─────┘
 
 FastMCP turns each ``@mcp.tool`` function into an MCP tool: the signature
 becomes the input schema, the return type the output schema and the docstring
 the description the model reads.
+
+Transport: stdio by default (Claude Code / Desktop start the server as a
+process). The Docker image switches to streamable HTTP on port 8000 with
+FastMCP's own settings: FASTMCP_TRANSPORT=http, FASTMCP_HOST, FASTMCP_PORT.
 """
 
 import os
@@ -18,8 +22,14 @@ import httpx  # noqa: F401 – used by the tool bodies (tests mock httpx via res
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
 
 DEEZER_API = "https://api.deezer.com"
+
+# Tools tagged WRITE change the user's Deezer library. DEEZER_MCP_READ_ONLY
+# hides them, e.g. on a shared HTTP server that has no per-user login yet.
+WRITE = "write"
 
 mcp = FastMCP(
     "deezer",
@@ -78,7 +88,7 @@ async def search_track(
     raise NotImplementedError("TODO: search_track")
 
 
-@mcp.tool
+@mcp.tool(tags={WRITE})
 async def create_playlist(
     title: Annotated[str, Field(min_length=1, description="Playlist title")],
 ) -> int:
@@ -94,7 +104,7 @@ async def create_playlist(
     raise NotImplementedError("TODO: create_playlist")
 
 
-@mcp.tool
+@mcp.tool(tags={WRITE})
 async def add_tracks(
     playlist_id: Annotated[int, Field(description="ID from create_playlist")],
     track_ids: Annotated[
@@ -113,6 +123,20 @@ async def add_tracks(
     raise NotImplementedError("TODO: add_tracks")
 
 
+@mcp.custom_route("/health", methods=["GET"])
+async def health(request: Request) -> PlainTextResponse:
+    """Liveness check for Docker and the deploy script (HTTP transport only)."""
+    return PlainTextResponse("ok")
+
+
+def read_only() -> bool:
+    """True when DEEZER_MCP_READ_ONLY is 1/true/yes: only search_track is offered."""
+    value = os.environ.get("DEEZER_MCP_READ_ONLY", "")
+    return value.strip().lower() in {"1", "true", "yes"}
+
+
 def main() -> None:
-    """Run the server over stdio (what Claude Code / Desktop expect)."""
+    """Run the server: stdio unless FASTMCP_TRANSPORT says otherwise."""
+    if read_only():
+        mcp.disable(tags={WRITE})
     mcp.run()
